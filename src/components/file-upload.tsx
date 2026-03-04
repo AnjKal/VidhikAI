@@ -122,6 +122,10 @@ export default function FileUpload({ onDocumentSelect, activeTab, onTabChange }:
     <div className="flex h-full flex-col items-center justify-center p-6">
        <Tabs value={activeTab} onValueChange={(value) => onTabChange(value as 'upload' | 'paste' | 'ocr')} className="w-full max-w-lg">
         <TabsList className="grid w-full grid-cols-3">
+            <TabsTrigger value="ocr">
+                <Scan className="mr-2 h-4 w-4"/>
+                Scanned/Image
+            </TabsTrigger>
             <TabsTrigger value="upload">
                 <UploadCloud className="mr-2 h-4 w-4"/>
                 Upload File
@@ -130,11 +134,23 @@ export default function FileUpload({ onDocumentSelect, activeTab, onTabChange }:
                 <FileText className="mr-2 h-4 w-4"/>
                 Paste Text
             </TabsTrigger>
-             <TabsTrigger value="ocr">
-                <Scan className="mr-2 h-4 w-4"/>
-                Scanned/Image
-            </TabsTrigger>
         </TabsList>
+        <TabsContent value="ocr">
+            <Card className="border-t-0 rounded-t-none">
+                <CardContent className="p-0">
+                     <label htmlFor="ocr-file-upload" className="w-full cursor-pointer rounded-b-lg border-2 border-dashed border-border p-12 text-center transition-colors hover:border-primary/50 flex flex-col items-center justify-center h-[288px]">
+                        <Scan className="mx-auto h-12 w-12 text-muted-foreground" />
+                        <p className="mt-4 font-headline text-lg font-semibold">
+                        Upload Scanned Document or Image
+                        </p>
+                        <p className="mt-2 text-sm text-muted-foreground">
+                        For images or scanned PDFs (.pdf, .png, .jpg)
+                        </p>
+                    </label>
+                    <Input id="ocr-file-upload" type="file" className="sr-only" onChange={handleFileChange} accept="application/pdf,image/png,image/jpeg,image/webp" />
+                </CardContent>
+            </Card>
+        </TabsContent>
         <TabsContent value="upload">
             <Card className="border-t-0 rounded-t-none">
                 <CardContent className="p-0">
@@ -163,22 +179,6 @@ export default function FileUpload({ onDocumentSelect, activeTab, onTabChange }:
                     <Button onClick={handleTextSubmit} className="w-full">
                         Demystify Text
                     </Button>
-                </CardContent>
-            </Card>
-        </TabsContent>
-        <TabsContent value="ocr">
-            <Card className="border-t-0 rounded-t-none">
-                <CardContent className="p-0">
-                     <label htmlFor="ocr-file-upload" className="w-full cursor-pointer rounded-b-lg border-2 border-dashed border-border p-12 text-center transition-colors hover:border-primary/50 flex flex-col items-center justify-center h-[288px]">
-                        <Scan className="mx-auto h-12 w-12 text-muted-foreground" />
-                        <p className="mt-4 font-headline text-lg font-semibold">
-                        Upload Scanned Document or Image
-                        </p>
-                        <p className="mt-2 text-sm text-muted-foreground">
-                        For images or scanned PDFs (.pdf, .png, .jpg)
-                        </p>
-                    </label>
-                    <Input id="ocr-file-upload" type="file" className="sr-only" onChange={handleFileChange} accept="application/pdf,image/png,image/jpeg,image/webp" />
                 </CardContent>
             </Card>
         </TabsContent>

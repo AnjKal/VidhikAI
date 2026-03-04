@@ -5,7 +5,7 @@ import { useState, useMemo, useEffect } from 'react';
 import Chat from '@/components/chat';
 import DocumentViewer from '@/components/document-viewer';
 import FileUpload from '@/components/file-upload';
-import DocumentComparison from '@/components/document-comparison';
+import DocumentComparison, { type FileSlot } from '@/components/document-comparison';
 import { Sidebar, SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
 import {
   FileText,
@@ -30,7 +30,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/componen
 import { useToast } from '@/hooks/use-toast';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { DemystifyDocumentOutput } from '@/ai/flows/demystify';
-import { CompareDocumentsOutput, CompareDocumentsInput } from '@/ai/flows/compare';
+import type { CompareDocumentsOutput } from '@/ai/flows/compare';
 import type { Message } from '@/components/chat';
 import {
   AlertDialog,
@@ -264,10 +264,12 @@ export default function Page() {
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [mode, setMode] = useState<AppMode>('chat');
-  const [uploadTab, setUploadTab] = useState<UploadTab>('upload');
+  const [uploadTab, setUploadTab] = useState<UploadTab>('ocr');
   const [isNewSessionDialogOpen, setIsNewSessionDialogOpen] = useState(false);
   const [isHistoryVisible, setIsHistoryVisible] = useState(false);
   const [isChatVisible, setIsChatVisible] = useState(false);
+  const [pendingCompareDocA, setPendingCompareDocA] = useState<Document | null>(null);
+  const [pendingCompareDocB, setPendingCompareDocB] = useState<Document | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const { toast } = useToast();
 
@@ -355,17 +357,69 @@ export default function Page() {
     }
   };
 
-  const handleComparisonComplete = async (documentA: Document, documentB: Document, comparison: CompareDocumentsOutput) => {
+  const handleCompareDocumentUploaded = async (slot: FileSlot, doc: Document) => {
+    console.log('[page:handleCompareDocumentUploaded] slot:', slot, 'doc:', doc.name);
     if (!user) return;
-    const newSession: Omit<Extract<HistoryItem, {type: 'compare'}>, 'id' | 'createdAt'> = {
+    const newA = slot === 'A' ? doc : pendingCompareDocA;
+    const newB = slot === 'B' ? doc : pendingCompareDocB;
+    if (slot === 'A') setPendingCompareDocA(doc);
+    else setPendingCompareDocB(doc);
+    // Once both slots filled, create history entry and transition to ready-to-compare state
+    if (newA && newB) {
+      console.log('[page:handleCompareDocumentUploaded] both docs ready — creating history item');
+      const newSession: Omit<Extract<HistoryItem, {type: 'compare'}>, 'id' | 'createdAt'> = {
         userId: user.id,
         type: 'compare',
-        documentA,
-        documentB,
-        comparison,
-    };
-    const newId = await addHistoryItem(newSession);
-    setActiveSessionId(newId);
+        documentA: newA,
+        documentB: newB,
+        comparison: null,
+      };
+      const newId = await addHistoryItem(newSession);
+      console.log('[page:handleCompareDocumentUploaded] history item added — newId:', newId);
+      setPendingCompareDocA(null);
+      setPendingCompareDocB(null);
+      setMode('compare');
+      setActiveSessionId(newId);
+    }
+  };
+
+  const handleCompare = async () => {
+    console.log('[page:handleCompare] called — activeSession:', activeSession?.id, 'type:', activeSession?.type);
+    if (!activeSession || activeSession.type !== 'compare') {
+      console.warn('[page:handleCompare] no valid compare session, aborting');
+      return;
+    }
+    setIsLoading(true);
+    toast({ title: 'Comparing Documents...', description: 'This may take a moment. Please wait.' });
+    try {
+      console.log('[page:handleCompare] sending POST /api/compare...');
+      const res = await authFetch('/api/compare', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ documentA: activeSession.documentA, documentB: activeSession.documentB }),
+      });
+      console.log('[page:handleCompare] /api/compare response status:', res.status, res.statusText);
+      const json = await res.json();
+      console.log('[page:handleCompare] /api/compare response body keys:', json ? Object.keys(json) : 'null');
+      if (!res.ok) {
+        console.error('[page:handleCompare] request failed:', json?.error);
+        throw new Error(json?.error || 'Comparison failed');
+      }
+      const result = json as CompareDocumentsOutput;
+      console.log('[page:handleCompare] comparison succeeded — summary length:', result.summary?.length);
+      await updateHistoryItem(activeSession.id, { comparison: result });
+      console.log('[page:handleCompare] history item updated with comparison');
+    } catch (e: any) {
+      console.error('[page:handleCompare] Comparison Error:', e);
+      toast({
+        title: 'Comparison Failed',
+        description: `Server returned: ${e.message || 'An unknown error occurred.'}`,
+        variant: 'destructive',
+      });
+    } finally {
+      setIsLoading(false);
+      console.log('[page:handleCompare] done, isLoading set to false');
+    }
   };
 
   const handleClearHistory = async () => {
@@ -429,6 +483,8 @@ export default function Page() {
     setActiveSessionId(null);
     setIsNewSessionDialogOpen(false);
     setIsChatVisible(false);
+    setPendingCompareDocA(null);
+    setPendingCompareDocB(null);
   };
 
   const handleSelectDocumentFromList = (doc: Document) => {
@@ -592,12 +648,53 @@ export default function Page() {
                     <HistoryIcon className="h-5 w-5" />
                 </Button>
             </header>
-            <main className="flex-1 overflow-auto p-4">
-                <DocumentComparison
-                    key={activeSessionId}
-                    session={activeSession?.type === 'compare' ? activeSession : null}
-                    onComparisonComplete={handleComparisonComplete}
-                />
+            <main className={cn("grid flex-1 gap-4 overflow-hidden p-4", "grid-cols-1")}>
+                <GradientCard className="h-full min-h-0 flex flex-col">
+                    {/* No session: upload interface */}
+                    {!activeSession && (
+                        <DocumentComparison
+                            session={null}
+                            pendingDocA={pendingCompareDocA}
+                            pendingDocB={pendingCompareDocB}
+                            onDocumentUploaded={handleCompareDocumentUploaded}
+                        />
+                    )}
+                    {/* Both docs uploaded, waiting for user to trigger comparison */}
+                    {activeSession?.type === 'compare' && !activeSession.comparison && !isLoading && (
+                        <div className="flex flex-col items-center justify-center h-full p-6 text-center">
+                            <GitCompareArrows className="h-12 w-12 text-muted-foreground" />
+                            <p className="mt-4 font-headline text-lg font-semibold">
+                                {activeSession.documentA.name}
+                                <span className="mx-2 text-muted-foreground">vs</span>
+                                {activeSession.documentB.name}
+                            </p>
+                            <p className="mt-2 text-sm text-muted-foreground">
+                                Ready to be compared.
+                            </p>
+                            <Button onClick={handleCompare} className="mt-6">
+                                <GitCompareArrows className="mr-2 h-4 w-4" />
+                                Compare Documents
+                            </Button>
+                        </div>
+                    )}
+                    {/* Loading */}
+                    {isLoading && activeSession?.type === 'compare' && (
+                        <div className="p-4">
+                            <h2 className="text-lg font-semibold mb-2">Comparing...</h2>
+                            <AnalysisLoadingSkeleton />
+                        </div>
+                    )}
+                    {/* Results */}
+                    {activeSession?.type === 'compare' && activeSession.comparison && !isLoading && (
+                        <DocumentComparison
+                            key={activeSessionId}
+                            session={activeSession}
+                            pendingDocA={null}
+                            pendingDocB={null}
+                            onDocumentUploaded={handleCompareDocumentUploaded}
+                        />
+                    )}
+                </GradientCard>
             </main>
         </div>
         {isHistoryVisible && (

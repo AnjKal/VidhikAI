@@ -3,7 +3,7 @@ import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-r
 const region = (process.env.AWS_REGION ?? 'us-east-1').trim();
 const modelId =
   (process.env.BEDROCK_MODEL_ID ??
-  'anthropic.claude-3-5-sonnet-20240620-v1:0').trim();
+  'amazon.nova-2-lite-v1:0').trim();
 
 console.log('[claude] module loaded — region:', region, '— modelId:', modelId);
 console.log('[claude] AWS_ACCESS_KEY_ID:', process.env.AWS_ACCESS_KEY_ID ? 'SET (' + process.env.AWS_ACCESS_KEY_ID.trim().slice(0,8) + '...)' : 'NOT SET');
@@ -16,10 +16,17 @@ export type ClaudeOptions = {
   system?: string;
   maxTokens?: number;
   temperature?: number;
+  topP?: number;
+  topK?: number;
+  stopSequences?: string[];
 };
 
 export async function claudeText(prompt: string, options: ClaudeOptions = {}) {
-  console.log('[claude:claudeText] called — modelId:', modelId, '— prompt length:', prompt.length, '— maxTokens:', options.maxTokens ?? 4096, '— temperature:', options.temperature ?? 0.2);
+  const resolvedMaxTokens = options.maxTokens ?? 4096;
+  const resolvedTemperature = options.temperature ?? 0.7;
+  const resolvedTopP = options.topP ?? 0.9;
+  const resolvedTopK = options.topK ?? 50;
+  console.log('[claude:claudeText] called — modelId:', modelId, '— prompt length:', prompt.length, '— maxTokens:', resolvedMaxTokens, '— temperature:', resolvedTemperature, '— topP:', resolvedTopP, '— topK:', resolvedTopK, '— stopSequences:', options.stopSequences);
   const command = new ConverseCommand({
     modelId,
     system: options.system ? [{ text: options.system }] : undefined,
@@ -30,8 +37,16 @@ export async function claudeText(prompt: string, options: ClaudeOptions = {}) {
       },
     ],
     inferenceConfig: {
-      maxTokens: options.maxTokens ?? 4096,
-      temperature: options.temperature ?? 0.2,
+      maxTokens: resolvedMaxTokens,
+      temperature: resolvedTemperature,
+      topP: resolvedTopP,
+      ...(options.stopSequences?.length ? { stopSequences: options.stopSequences } : {}),
+    },
+    // Nova-specific parameters (topK is not part of the standard Converse inferenceConfig)
+    additionalModelRequestFields: {
+      inferenceConfig: {
+        topK: resolvedTopK,
+      },
     },
   });
 
